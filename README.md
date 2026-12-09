@@ -4,7 +4,7 @@
 
 <h1 align="center">CueFlow</h1>
 <p align="center"><strong>Weniger Reservierungschaos. Mehr Zeit fürs Spiel.</strong><br />Die selbst gehostete Online-Tischreservierung für dein Billardlokal.</p>
-<p align="center">Version 1.0.0 · Deutsch & Englisch · Docker Compose · AGPL-3.0</p>
+<p align="center">Version 1.1.0 · Deutsch & Englisch · Docker Compose · AGPL-3.0</p>
 
 ## Dein Lokal. Deine Tische. Dein Überblick.
 
@@ -65,6 +65,18 @@ Im Admin zuerst Öffnungszeiten, Spieldauern und Raumplan einrichten. Danach Log
 - **Kalenderimport ist optional:** Er bestätigt keine Reservierung und wird bei späteren Änderungen nicht automatisch aktualisiert. Es gibt keine Zahlungsabwicklung.
 - **Zugangsdaten schützen:** SMTP-Passwörter liegen serverseitig in einer privaten Datenbanktabelle. Datenbankzugriffe und Backups entsprechend absichern.
 - **Daten erhalten:** Datenbank und Zertifikate liegen in Docker-Volumes. Regelmäßig sichern; **`docker compose down -v` löscht diese Daten**. Webserver und Datenbank sind nicht direkt öffentlich erreichbar.
+
+## Automatische Backups
+
+Compose sichert die gesamte PostgreSQL-Datenbank beim Start des Backup-Dienstes und anschließend täglich um **00:00 UTC**. Die Dumps liegen im separaten Docker-Volume **`backups`** (standardmäßig `<Projektname>_backups`). Bei jedem Lauf werden Sicherungen gelöscht, die mindestens **sieben Tage** alt sind. Der Datenbankinhalt bleibt während der Sicherung nutzbar.
+
+```sh
+docker compose logs --tail=50 backup
+docker compose exec backup ls -lh /backups
+docker compose exec backup /bin/sh /usr/local/bin/backup-db.sh once
+```
+
+Die Dumps enthalten auch Kontaktdaten und gespeicherte SMTP-Zugangsdaten. Das Volume ist nicht verschlüsselt: Host und Sicherungen entsprechend schützen und zusätzlich eine Kopie außerhalb dieses Servers aufbewahren. Die `.env` und Caddy-Zertifikate sind nicht Teil des Datenbank-Backups. **`docker compose down -v` löscht auch das Backup-Volume.** Nach einer Wiederherstellung vor dem öffentlichen Start `docker compose run --rm setup` ausführen, damit vergangene Buchungen erneut gelöscht werden.
 
 Logs ansehen oder nach einem Update neu bauen:
 

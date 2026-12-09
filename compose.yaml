@@ -32,6 +32,27 @@ services:
       retries: 20
     restart: unless-stopped
 
+  backup:
+    image: postgres:17-alpine
+    entrypoint: ["/bin/sh", "/usr/local/bin/backup-db.sh"]
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: cueflow
+      PGUSER: cueflow
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGCONNECT_TIMEOUT: "10"
+    volumes:
+      - backups:/backups
+      - ./scripts/backup-db.sh:/usr/local/bin/backup-db.sh:ro
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
   setup:
     build:
       context: .
@@ -75,3 +96,4 @@ volumes:
   database:
   caddy_data:
   caddy_config:
+  backups:
