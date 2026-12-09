@@ -1,0 +1,77 @@
+name: cueflow
+
+x-app-environment: &app-environment
+  DATABASE_URL: postgres://cueflow:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/cueflow
+  APP_URL: https://${DOMAIN:?Set DOMAIN in .env}
+  SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+  ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+  CASHIER_USERNAME: ${CASHIER_USERNAME:-cashier}
+  CASHIER_PASSWORD: ${CASHIER_PASSWORD:?Set CASHIER_PASSWORD in .env}
+  SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST in .env}
+  TRUST_PROXY: "true"
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:?Set SMTP_FROM in .env}
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: cueflow
+      POSTGRES_USER: cueflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cueflow -d cueflow"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  setup:
+    build:
+      context: .
+      target: setup
+    environment: *app-environment
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    build:
+      context: .
+      target: runtime
+    environment: *app-environment
+    expose:
+      - "3000"
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  database:
+  caddy_data:
+  caddy_config:
