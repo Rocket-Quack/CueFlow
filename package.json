@@ -14,8 +14,8 @@
     "altcha": "^3.9.1",
     "altcha-lib": "^2.10.0",
     "luxon": "^3.7.2",
-    "next": "^16.0.10",
-    "nodemailer": "^10.6.5",
+    "next": "^16.5.3",
+    "nodemailer": "^10.6.8",
     "pg": "^8.16.3",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
@@ -26,9 +26,9 @@
     "@types/node": "^22.19.3",
     "@types/nodemailer": "^7.0.4",
     "@types/pg": "^8.16.0",
-    "@types/react": "^19.2.7",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.2.3",
-    "tsx": "^4.21.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3"
   }
 }
