@@ -44,7 +44,9 @@ export async function initializeDatabase() {
         EXCLUDE USING gist (table_id WITH =, tstzrange(starts_at, ends_at, '[)') WITH &&) WHERE (active)
       );
       CREATE INDEX IF NOT EXISTS reservations_date ON reservations(starts_at);
-      CREATE TABLE IF NOT EXISTS rate_limits (key text PRIMARY KEY, count integer NOT NULL, reset_at timestamptz NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS rate_limits (key text PRIMARY KEY, count integer NOT NULL, reset_at timestamptz NOT NULL);
+      CREATE TABLE IF NOT EXISTS altcha_challenges (signature text PRIMARY KEY, challenge jsonb NOT NULL, expires_at timestamptz NOT NULL);
+      CREATE INDEX IF NOT EXISTS altcha_challenges_expiry ON altcha_challenges(expires_at);`);
     await client.query('INSERT INTO venue_config(id,config) VALUES(1,$1) ON CONFLICT(id) DO NOTHING', [JSON.stringify(defaultConfig)]);
     const current = await client.query('SELECT config FROM venue_config WHERE id=1');
     const config = current.rows[0]?.config;
@@ -64,5 +66,6 @@ export async function retainData() {
   await transaction(async client => {
     await expireHolds(client);
     await client.query('DELETE FROM rate_limits WHERE reset_at < now()');
+    await client.query('DELETE FROM altcha_challenges WHERE expires_at <= clock_timestamp()');
   });
 }

@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: Release checks
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish GitHub release
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the tag and package versions agree
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          const tag = process.env.GITHUB_REF_NAME;
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+          const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
+          assert.match(tag, /^v\d+\.\d+\.\d+$/);
+          assert.equal(tag, `v${pkg.version}`);
+          assert.equal(lock.version, pkg.version);
+          assert.equal(lock.packages[''].version, pkg.version);
+          NODE
+      - name: Publish release notes and source downloads
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('node:fs');
+            const tag = context.ref.slice('refs/tags/'.length);
+            const notes = `.github/release-notes/${tag}.md`;
+            const response = await github.rest.repos.createRelease({
+              ...context.repo,
+              tag_name: tag,
+              name: `CueFlow ${tag.slice(1)}`,
+              body: fs.existsSync(notes) ? fs.readFileSync(notes, 'utf8') : undefined,
+              generate_release_notes: true,
+              draft: false,
+              prerelease: false,
+              make_latest: 'true',
+            });
+            core.notice(`Published ${response.data.html_url}`);

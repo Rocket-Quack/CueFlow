@@ -5,7 +5,7 @@ import { expireHolds, getConfig, transaction } from './db';
 import { bookingSlots, HttpError, requestedSlot, requireValue, serviceWindow } from './booking';
 import { record, text } from './validation';
 import { sendConfirmation, sendConfirmedReservation } from './mail';
-import type { Reservation } from './types';
+import type { Reservation, ReservationConfirmation } from './types';
 import { getSmtpConfig } from './smtp';
 
 export const reservationColumns = `id, table_id AS "tableId", first_name AS "firstName", last_name AS "lastName", email, phone, starts_at AS start, ends_at AS end, status, locale`;
@@ -28,6 +28,25 @@ export async function availability(date: string, duration: number) {
     if (!slots.length) return { slots: [] };
     const rows = await client.query("SELECT table_id, starts_at, ends_at FROM reservations WHERE active AND (status='confirmed' OR (status='pending' AND expires_at > clock_timestamp() AND starts_at > clock_timestamp())) AND starts_at < $2 AND ends_at > $1", [slots[0].start, slots[slots.length - 1].end]);
     return { slots: slots.map(slot => ({ ...slot, tableIds: config.tables.filter(t => t.active && !rows.rows.some(r => r.table_id === t.id && r.starts_at.getTime() < Date.parse(slot.end) && r.ends_at.getTime() > Date.parse(slot.start))).map(t => t.id) })).filter(slot => slot.tableIds.length > 0) };
+  });
+}
+export async function createManualReservation(body: Record<string, unknown>): Promise<{ reservation: Reservation }> {
+  const firstName = text(body.firstName, 'First name', 80), lastName = text(body.lastName, 'Last name', 80);
+  requireValue(body.locale === 'de' || body.locale === 'en', 'Choose English or German.');
+  const locale = body.locale;
+  const date = text(body.date, 'Date', 10), start = text(body.start, 'Start', 40);
+  requireValue(typeof body.duration === 'number', 'Choose a duration.');
+  const duration = body.duration, tableId = text(body.tableId, 'Table', 80);
+  return transaction(async client => {
+    await expireHolds(client);
+    const config = await getConfig(client);
+    const slot = requestedSlot(date, start, duration, config.settings);
+    const free = await freeTables(client, slot.start, slot.end);
+    if (!free.some(table => table.id === tableId)) throw new HttpError(409, 'This table is no longer available. Choose another table or time.');
+    const result = await client.query(`INSERT INTO reservations(id,table_id,first_name,last_name,email,phone,starts_at,ends_at,status,active,locale,token_hash,expires_at)
+      VALUES($1,$2,$3,$4,'','',$5,$6,'confirmed',true,$7,NULL,NULL)
+      RETURNING ${reservationColumns}`, [randomUUID(), tableId, firstName, lastName, slot.start, slot.end, locale]);
+    return { reservation: reservationJson(result.rows[0]) };
   });
 }
 export async function createReservation(body: Record<string, unknown>) {
@@ -57,26 +76,34 @@ export async function createReservation(body: Record<string, unknown>) {
     const row = inserted.rows[0];
     return { start: row.starts_at.toISOString(), end: row.ends_at.toISOString(), expiresAt: row.expires_at.toISOString(), settings: config.settings, tableName: table.name };
   });
-  try { await sendConfirmation({ ...reservation, email, firstName, token, locale }); }
+  try { await sendConfirmation({ ...reservation, email, firstName, token }); }
   catch (error) {
     await transaction(async client => { await client.query("UPDATE reservations SET active=false,status='cancelled',token_hash=NULL WHERE id=$1 AND status='pending'", [id]); });
     throw error;
   }
   return { id, start: reservation.start, end: reservation.end, tableName: reservation.tableName, expiresAt: reservation.expiresAt, message: locale === 'de' ? 'Bitte bestätige deine Reservierung über den Link in deiner E-Mail.' : 'Please confirm your reservation using the link in your email.' };
 }
-export async function confirmReservation(token: string | null) {
+export async function confirmReservation(token: string | null): Promise<Reservation | false> {
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
   const hash = createHash('sha256').update(token).digest('hex');
   const smtp = await getSmtpConfig();
   return transaction(async client => {
     await expireHolds(client);
-    const result = await client.query("UPDATE reservations SET status='confirmed',token_hash=NULL,expires_at=NULL WHERE token_hash=$1 AND status='pending' AND expires_at > clock_timestamp() AND starts_at > clock_timestamp() RETURNING id,email,first_name,table_id,starts_at,ends_at,locale", [hash]);
+    const result = await client.query(`UPDATE reservations SET status='confirmed',token_hash=NULL,expires_at=NULL WHERE token_hash=$1 AND status='pending' AND expires_at > clock_timestamp() AND starts_at > clock_timestamp() RETURNING ${reservationColumns}`, [hash]);
     if (!result.rows[0]) return false;
-    const row = result.rows[0], config = await getConfig(client);
+    const reservation = reservationJson(result.rows[0]), config = await getConfig(client);
     // Keep the link usable if SMTP rejects the confirmed booking email.
-    try { await sendConfirmedReservation({ id: row.id, email: row.email, firstName: row.first_name, start: row.starts_at.toISOString(), end: row.ends_at.toISOString(), tableName: config.tables.find(table => table.id === row.table_id)?.name ?? row.table_id, locale: row.locale, settings: config.settings }, smtp); }
-    catch { throw new HttpError(503, row.locale === 'de' ? 'Die Bestätigungs-E-Mail konnte nicht versendet werden. Bitte öffne den Bestätigungslink vor Ablauf der Frist erneut.' : 'The confirmation email could not be sent. Please open this link again before its deadline.'); }
-    return true;
+    try { await sendConfirmedReservation({ id: reservation.id, email: reservation.email, firstName: reservation.firstName, start: reservation.start, end: reservation.end, tableName: config.tables.find(table => table.id === reservation.tableId)?.name ?? reservation.tableId, settings: config.settings }, smtp); }
+    catch { throw new HttpError(503, reservation.locale === 'de' ? 'Die Bestätigungs-E-Mail konnte nicht versendet werden. Bitte öffne den Bestätigungslink vor Ablauf der Frist erneut.' : 'The confirmation email could not be sent. Please open this link again before its deadline.'); }
+    return reservation;
+  });
+}
+export async function getReservationConfirmation(id: string): Promise<ReservationConfirmation> {
+  return transaction(async client => {
+    const result = await client.query(`SELECT ${reservationColumns} FROM reservations WHERE id=$1 AND status IN ('confirmed','cancelled')`, [id]);
+    if (!result.rows[0]) throw new HttpError(404, 'Reservation not found.');
+    const reservation = reservationJson(result.rows[0]), config = await getConfig(client);
+    return { reservation, tableName: config.tables.find(table => table.id === reservation.tableId)?.name ?? reservation.tableId, timezone: config.settings.timezone };
   });
 }
 export async function listReservations(date: string) {

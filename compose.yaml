@@ -4,6 +4,7 @@ x-app-environment: &app-environment
   DATABASE_URL: postgres://cueflow:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/cueflow
   APP_URL: https://${DOMAIN:?Set DOMAIN in .env}
   SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+  ALTCHA_SECRET: ${ALTCHA_SECRET:?Set ALTCHA_SECRET in .env}
   ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
   ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
   CASHIER_USERNAME: ${CASHIER_USERNAME:-cashier}

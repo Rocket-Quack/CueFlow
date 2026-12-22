@@ -36,8 +36,7 @@ export function api(handler: (request: Request, context: { params: Promise<Recor
       const code = error !== null && typeof error === 'object' && 'code' in error ? error.code : undefined;
       if (code === '23P01') return Response.json({ error: 'This table was just booked. Please choose another time or table.' }, { status: 409 });
       console.error('CueFlow API error:', error);
-      const configuration = error instanceof Error && /not configured|Configure |must contain|APP_URL|initialized/.test(error.message);
-      return Response.json({ error: configuration && error instanceof Error ? error.message : 'The service is unavailable. Check the PostgreSQL and SMTP configuration and server logs.' }, { status: 503 });
+      return Response.json({ error: 'We could not complete your request. Please try again or contact the team.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
     }
   };
 }

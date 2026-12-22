@@ -4,6 +4,7 @@ import { DateTime } from 'luxon';
 import { bookingSlots, requestedSlot, serviceWindow } from '../lib/booking';
 import { defaultConfig } from '../lib/db';
 import { validateConfig } from '../lib/validation';
+import { pngWithSize } from './helpers/png';
 const settings = defaultConfig.settings;
 test('overnight service belongs to opening date and permits adjacent bookings', () => {
  const slots = bookingSlots('2026-12-10', 90, settings, DateTime.fromISO('2026-12-10T00:00Z'));
@@ -41,6 +42,42 @@ test('configuration rejects duplicate weekdays, bad timezone and malformed geome
  assert.throws(() => validateConfig({ ...defaultConfig, settings: { ...settings, openingHours: settings.openingHours.map(h => ({ ...h, day: 0 })) } }));
 });
 
+test('legacy configurations remain valid without a venue slogan', () => {
+ const legacySettings = { ...settings };
+ delete legacySettings.venueSlogan;
+ const result = validateConfig({ ...defaultConfig, settings: legacySettings });
+ assert.deepEqual(result.settings, legacySettings);
+ assert.equal(Object.hasOwn(result.settings, 'venueSlogan'), false);
+});
+
+test('venue slogans are trimmed, retained across other settings changes and can be cleared', () => {
+ const saved = validateConfig({ ...defaultConfig, settings: { ...settings, venueSlogan: '  Play together.  ' } });
+ assert.equal(saved.settings.venueSlogan, 'Play together.');
+ for (const venueSlogan of ['<3 Billiards & friends > everything', '<b>Play</b>']) {
+  assert.equal(validateConfig({ ...defaultConfig, settings: { ...settings, venueSlogan } }).settings.venueSlogan, venueSlogan);
+ }
+ const changed = validateConfig({ ...saved, settings: { ...saved.settings, venueName: 'Another venue' } });
+ assert.equal(changed.settings.venueSlogan, 'Play together.');
+ for (const venueSlogan of ['', '   ']) {
+  const cleared = validateConfig({ ...saved, settings: { ...saved.settings, venueSlogan } });
+  assert.equal(cleared.settings.venueSlogan, '');
+ }
+});
+
+test('venue slogans accept 200 characters and reject 201 without changing the venue name limit', () => {
+ const venueSlogan = 'x'.repeat(200);
+ assert.equal(validateConfig({ ...defaultConfig, settings: { ...settings, venueSlogan } }).settings.venueSlogan, venueSlogan);
+ assert.throws(() => validateConfig({ ...defaultConfig, settings: { ...settings, venueSlogan: 'x'.repeat(201) } }), /Venue slogan/);
+ assert.equal(validateConfig({ ...defaultConfig, settings: { ...settings, venueName: 'x'.repeat(100) } }).settings.venueName, 'x'.repeat(100));
+ assert.throws(() => validateConfig({ ...defaultConfig, settings: { ...settings, venueName: 'x'.repeat(101) } }), /Venue name/);
+});
+
+test('venue slogans reject control characters and nonstring values', () => {
+ for (const venueSlogan of ['bad\u0000text', 'bad\ntext', 'bad\ttext', 'bad\u007ftext', 'bad\u0085text', null, 123, false, {}, []]) {
+  assert.throws(() => validateConfig({ ...defaultConfig, settings: { ...settings, venueSlogan } }), /Venue slogan/);
+ }
+});
+
 test('confirmation holds accept only integer minutes from 15 through 30', () => {
  assert.equal(settings.holdMinutes, 15);
  for (const holdMinutes of [15, 20, 30]) {
@@ -67,4 +104,12 @@ test('logo accepts PNG data and rejects other content and oversized dimensions',
  assert.throws(() => validateConfig({ ...defaultConfig, logo: 'data:image/png;base64,aGVsbG8=' }));
  const large = Buffer.from(logo.slice(22), 'base64'); large.writeUInt32BE(2049, 16);
  assert.throws(() => validateConfig({ ...defaultConfig, logo: 'data:image/png;base64,' + large.toString('base64') }));
+});
+
+test('saved PNG logos accept 512 KiB exactly and reject a single byte more', () => {
+ for (const size of [128 * 1024 + 1, 512 * 1024]) {
+  const logo = pngWithSize(size);
+  assert.equal(validateConfig({ ...defaultConfig, logo }).logo, logo);
+ }
+ assert.throws(() => validateConfig({ ...defaultConfig, logo: pngWithSize(512 * 1024 + 1) }), /512 KiB|Invalid PNG/);
 });

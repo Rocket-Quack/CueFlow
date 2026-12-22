@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Only newer PR runs supersede older ones. Pushes and release callers stay independent.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    name: Typecheck, tests and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: cueflow_ci
+          POSTGRES_PASSWORD: ci-only-ephemeral-password
+          POSTGRES_DB: cueflow_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cueflow_ci -d cueflow_ci_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # This disposable service is never connected to a deployed application.
+      DATABASE_URL: postgresql://cueflow_ci:ci-only-ephemeral-password@127.0.0.1:5432/cueflow_ci_test
+      # Database integration tests create and drop their own randomly named schemas.
+      TEST_DATABASE_URL: postgresql://cueflow_ci:ci-only-ephemeral-password@127.0.0.1:5432/cueflow_ci_test
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Initialize disposable database
+        run: npm run db:init
+      - name: Generate Next.js route types
+        run: npx --no-install next typegen
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Run unit and isolated database integration tests
+        run: npm test
+      - name: Build production bundle
+        run: npm run build
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reject high and critical dependency vulnerabilities
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: never

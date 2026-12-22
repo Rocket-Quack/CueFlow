@@ -1,12 +1,16 @@
 import { DateTime } from 'luxon';
-import type { Settings } from './types';
+import type { Closure, Settings } from './types';
 
 export class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 export function requireValue(condition: unknown, message: string): asserts condition { if (!condition) throw new HttpError(400, message); }
+export function closureForDate(date: string, settings: Settings): Closure | undefined {
+  return settings.closures?.find(closure => closure.startDate <= date && date <= closure.endDate);
+}
 export function serviceWindow(date: string, settings: Settings): { open: DateTime; close: DateTime } | null {
   requireValue(/^\d{4}-\d{2}-\d{2}$/.test(date), 'Use a date in YYYY-MM-DD format.');
   const day = DateTime.fromISO(date, { zone: settings.timezone });
   requireValue(day.isValid && day.toISODate() === date, 'Invalid booking date.');
+  if (closureForDate(date, settings)) return null;
   const hours = settings.openingHours.find(h => h.day === day.weekday % 7);
   if (!hours || hours.closed) return null;
   // A closing time equal to opening means a full 24-hour service day.
@@ -17,7 +21,11 @@ export function serviceWindow(date: string, settings: Settings): { open: DateTim
     // On a fall-back transition consistently select the first occurrence.
     return local.getPossibleOffsets().sort((a, b) => a.toMillis() - b.toMillis())[0];
   };
-  return { open: localTime(day, hours.open), close: localTime(closeDay, hours.close) };
+  const open = localTime(day, hours.open);
+  let close = localTime(closeDay, hours.close);
+  // A closure starts at local midnight, including an earlier service day's spillover.
+  if (closureForDate(closeDay.toISODate()!, settings)) close = closeDay.startOf('day');
+  return close > open ? { open, close } : null;
 }
 export function bookingSlots(date: string, duration: number, settings: Settings, now: DateTime = DateTime.utc()): { start: string; end: string }[] {
   requireValue(settings.durations.includes(duration), 'Choose one of the configured booking durations.');

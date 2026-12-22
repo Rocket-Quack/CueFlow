@@ -43,9 +43,9 @@ export default function CalendarActions({ event, locale }: { event: CalendarEven
     <div className="calendar-buttons">
       <a className="button secondary" href={googleCalendarUrl(event)} target="_blank" rel="noopener noreferrer" aria-label={de ? 'Google Kalender (öffnet einen neuen Tab)' : 'Google Calendar (opens a new tab)'}>Google {de ? 'Kalender' : 'Calendar'}</a>
       <a className="button secondary" href={outlookCalendarUrl(event)} target="_blank" rel="noopener noreferrer" aria-label={de ? 'Outlook (öffnet einen neuen Tab)' : 'Outlook (opens a new tab)'}>Outlook</a>
-      <button className="button secondary" type="button" onClick={download}>Apple {de ? 'Kalender' : 'Calendar'} / ICS {de ? 'herunterladen' : 'download'}</button>
+      <button className="button secondary" type="button" onClick={download}>{de ? 'Kalenderdatei herunterladen' : 'Download calendar file'}</button>
     </div>
-    <p className="hint">{de ? 'Die ICS-Datei kann in Apple Kalender, Outlook und Thunderbird importiert werden. Der Termin ist vorläufig und bestätigt die Reservierung nicht.' : 'Import the ICS file into Apple Calendar, Outlook or Thunderbird. This tentative event does not confirm your reservation.'}</p>
-    <p className="hint">{de ? 'Google und Outlook erhalten Veranstaltungsort und Terminangaben erst, wenn du den jeweiligen Link öffnest. Kontaktdaten und Bestätigungslink werden nicht übertragen.' : 'Google and Outlook receive the venue and event details only when you open their link. Contact details and the confirmation link are not shared.'}</p>
+    <p className="hint">{de ? 'Für Apple Kalender, Outlook und andere Kalender. Bestätige deine Buchung rechtzeitig per E-Mail. Kalendereinträge bestätigen keine Buchung und werden bei Änderungen nicht automatisch aktualisiert.' : 'For Apple Calendar, Outlook and other calendars. Confirm your booking by email before the deadline. Calendar entries do not confirm bookings or update automatically when details change.'}</p>
+    <p className="hint">{de ? 'Beim Öffnen eines Google- oder Outlook-Links erhält der Anbieter den Ort und die Terminangaben, aber keine Kontaktdaten oder Bestätigungslinks.' : 'Opening a Google or Outlook link shares the venue and event details with that provider, but not your contact details or confirmation link.'}</p>
   </div>;
 }
