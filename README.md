@@ -178,7 +178,7 @@ Database integration tests require **`TEST_DATABASE_URL`** pointing to a dedicat
 
 ### CI and dependency security
 
-The [CI workflow](https://github.com/Rocket-Quack/CueFlow/actions/workflows/ci.yml) runs type checking, tests with PostgreSQL-backed integration coverage, and a production build. Check the actual workflow results rather than treating configuration as a guarantee of a passing build.
+The [CI workflow](https://github.com/Rocket-Quack/CueFlow/actions/workflows/ci.yml) runs type checking, tests with isolated PostgreSQL schemas and a local Mailpit SMTP service, and a production build. Check the actual workflow results rather than treating configuration as a guarantee of a passing build.
 
 Dependabot is configured to propose updates for **npm, Docker images, and GitHub Actions**. Updates remain reviewable pull requests; **automatic merging is not enabled by this configuration**.
 
